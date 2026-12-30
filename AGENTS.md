@@ -11,7 +11,7 @@
 这是 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning) 的 **Windows 改写版**，并扩展为支持多个本机命令行智能体。一个在自己电脑上运行的学习小产品。学习者在首页写一句想学的，AI 回答，每个回答配一张 AI 自己画的图（SVG），帮他在脑子里搭起模型；讲的是有先后的事，这张图分几页亮出来，边讲边画：每页出一个变化，讲它的话就画在图里、挨着它（`answer-spec.md`「一步步翻」）。回答里哪段没懂，选中它接着问，问答挂在旁边的备注里，备注还能展开成整页；左边的目录、顶上的地图记着一路是怎么问下来的。想检查自己懂没懂，点白框右上角的图标开一页复述，用自己的话讲，AI 把他讲的模型画出来、和正确的对比、改正；改好的图可以收进首页的「思维模型」。
 
 ```
-浏览器里的页面  ⇄  serve.mjs（本机服务，127.0.0.1:4178）  ⇄  agents.mjs  ⇄  本机智能体（claude / opencode / codebuddy / dsh / codex / qwen / 自定义）
+浏览器里的页面  ⇄  serve.mjs（本机服务，127.0.0.1:4178）  ⇄  agents.mjs  ⇄  本机智能体（claude / opencode / workbuddy / dsh / codex / qwen / 自定义）
                          │
                   %USERPROFILE%\.vibe-learning\<项目>\：topic.json、data/qa/<id>.json、files/
 ```
@@ -28,8 +28,9 @@
 所有对命令行智能体的调用都在 `agents.mjs` 的 `startAgent()`：输入是一段文字（提示词，走 stdin），输出要边写边交出文字（`onDelta`），查资料时报个状态（`onStatus`），最后给出全文。改这一个文件就能接新智能体：
 
 - 内置 `claude`、`opencode`、`workbuddy`、`deepseekharness`（`dsh`）、`codex`、`qwen`。
-- `locateAgent()` 负责在 Windows 上找可执行文件（PATH、npm 全局目录、`%USERPROFILE%\.opencode\bin`、WorkBuddy 安装目录与注册表、私有 Node 等）。
+- `locateAgent()` 负责在 Windows 上找可执行文件（PATH、npm 全局目录、`%USERPROFILE%\.opencode\bin`、WorkBuddy 安装目录与注册表、私有 Node 等）。WorkBuddy 桌面版自带的是无扩展名的 Node 脚本 `versions\<版本>\resources\app.asar.unpacked\cli\bin\codebuddy`，用 `process.execPath` 启动并设 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1`；`WORKBUDDY_HOME` / `WORKBUDDY_INSTALL_DIR` / `WORKBUDDY_CLI_PATH` 可指定位置和命令。
 - `currentAgent()` 决定当前用谁：环境变量 `VIBE_LEARNING_AGENT` > `settings.json` 的 `agent` > 按 `agentOrder` 找第一个装了的。首页下拉框通过 `POST /api/agent` 改 `settings.json`。
+- `currentModel()` 和 `listModels()` 管模型：`agentModels` 按智能体记模型（兼容旧的 `agentModel`），首页模型按钮走 `GET /api/models` 和 `POST /api/model`；OpenCode 用 `opencode models` 列模型，Claude Code 用 `opus`/`sonnet`/`haiku`。
 - `makeParser()` 按 `mode` 解析各智能体输出：`claude-json`（stream_event / assistant / result）、`opencode-json`（text.part.text / tool_use / error）、`dsh-json`（text / tool_call / final）、`codex-json`（item.completed.agent_message）、`plain`（纯文本）。
 - 权限边界：Claude / WorkBuddy / Qwen 用 `--allowedTools` + `--permission-mode dontAsk`；OpenCode 在项目目录写一份 `opencode.json` 限制 `permissions`（禁 shell、只许写 `files/*`）；Codex 用 `-s read-only`。`settings.json` 的 `readAnywhere` 放宽读的范围。
 - Windows 的 `.cmd` 启动器通过 `cmd.exe /d /s /c` 启动，结束用 `taskkill /pid /t /f` 清理子进程树。

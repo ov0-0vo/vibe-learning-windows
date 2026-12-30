@@ -17,7 +17,7 @@ import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
-import { startAgent, currentAgent, listAgents, writeSettings } from './agents.mjs';
+import { startAgent, currentAgent, currentModel, listAgents, listModels as listAgentModels, readSettings, writeSettings } from './agents.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
@@ -159,6 +159,8 @@ async function handle(req, res) {
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
     if (req.method === 'POST' && parts[1] === 'agent') return switchAgent(req, res);
+    if (req.method === 'GET' && parts[1] === 'models') return modelsForAgent(req, res, url.searchParams);
+    if (req.method === 'POST' && parts[1] === 'model') return switchModel(req, res);
     return json(res, 404, { error: 'not_found' });
   }
 
@@ -239,7 +241,7 @@ async function handle(req, res) {
 // 首页：学过的项目、收进来的思维模型、可用的智能体
 const homeData = () => {
   const a = currentAgent(ROOT);
-  return { topics: listTopics(ROOT), models: listModels(ROOT), page: codeRev(), agent: a.id, agentLabel: a.label, agents: listAgents(ROOT) };
+  return { topics: listTopics(ROOT), models: listModels(ROOT), page: codeRev(), agent: a.id, agentLabel: a.label, agentModel: currentModel(ROOT), agents: listAgents(ROOT) };
 };
 // 首页上切换智能体：写进数据目录的 settings.json，下一次提问起生效
 async function switchAgent(req, res) {
@@ -250,7 +252,30 @@ async function switchAgent(req, res) {
   if (!known.some((a) => a.id === id)) return json(res, 400, { error: 'agent' });
   writeSettings(ROOT, { agent: id });
   const a = currentAgent(ROOT);
-  return json(res, 200, { ok: true, agent: a.id, agentLabel: a.label });
+  return json(res, 200, { ok: true, agent: a.id, agentLabel: a.label, agentModel: currentModel(ROOT) });
+}
+// 首页上点开模型按钮：现问这个智能体有哪些模型
+async function modelsForAgent(req, res, p) {
+  const id = String(p.get('agent') || currentAgent(ROOT).id).trim();
+  const known = listAgents(ROOT);
+  if (!known.some((a) => a.id === id)) return json(res, 400, { error: 'agent' });
+  const models = await listAgentModels(ROOT, id, p.get('refresh') === '1');
+  return json(res, 200, { agent: id, agentModel: currentModel(ROOT, id), models });
+}
+// 首页上选模型：按智能体记进 settings.json 的 agentModels，下一次提问起生效；空字符串表示用默认模型
+async function switchModel(req, res) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  const id = String(body?.agent ?? '').trim();
+  const model = String(body?.model ?? '').trim();
+  const known = listAgents(ROOT);
+  if (!known.some((a) => a.id === id)) return json(res, 400, { error: 'agent' });
+  if (model.length > 200 || /[\x00-\x1f]/.test(model)) return json(res, 400, { error: 'model' });
+  const old = readSettings(ROOT).agentModels;
+  const map = old && typeof old === 'object' ? { ...old } : {};
+  map[id] = model;
+  writeSettings(ROOT, { agentModels: map });
+  return json(res, 200, { ok: true, agent: id, model });
 }
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {

@@ -53,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File "$VL\install.ps1"
 
 - **双击快捷方式没反应、首页打不开**：在终端运行 `node "$VL\serve.mjs"` 看它说什么；日志在 `%USERPROFILE%\.vibe-learning\server.log`。端口被占了，告诉他是哪个程序占的，或者设 `VIBE_LEARNING_PORT` 换一个。
 - **页面上说「找不到所选智能体的命令」**：先确认所选的智能体装好并登录了；也可在首页换一个已装好的智能体，或运行 `node "$VL\setup.mjs"` 重新做快捷方式。
-- **页面上说「还没有登录」**：让他在终端运行所选智能体（如 `claude`、`opencode auth login`、`codebuddy`）登录一次。
+- **页面上说「还没有登录」**：让他在所选智能体里登录一次（Claude Code 运行 `claude`，OpenCode 运行 `opencode auth login`，WorkBuddy 打开桌面版登录）。
 - **页面上说「连不上」**：先看看终端里这个智能体能不能用；上网要开代理的话，打开代理再问一次（服务已经开着的，先运行 `node "$VL\serve.mjs" stop` 再重开）。
 - **用量到上限**：等额度恢复再问，或在首页换一个智能体。
 

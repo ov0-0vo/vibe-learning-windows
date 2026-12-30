@@ -57,8 +57,13 @@ button, textarea { font: inherit; color: inherit; }
 h1 { margin: 0 0 10px; text-align: center; font: 600 30px/1.3 var(--f-display); letter-spacing: .02em; }
 /* 选本机装好的智能体：安静地待在标题下面 */
 .agent-bar { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 20px; color: var(--ink-3); font-size: 13px; }
-.agent-bar select { font: inherit; color: var(--ink-2); background: var(--sheet); border: 1px solid var(--rule); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.agent-bar select, .agent-bar .model-btn { font: inherit; color: var(--ink-2); background: var(--sheet); border: 1px solid var(--rule); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.agent-bar .model-btn { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-bar .model-btn.picked { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); color: var(--ink); }
 .agent-bar .agent-hint { color: var(--ink-3); font-size: 12px; }
+.model-pop { width: max-content; max-width: min(360px, calc(100vw - 48px)); margin: -8px auto 20px; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.model-pop select, .model-pop input { font: inherit; font-size: 13px; color: var(--ink-2); background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 6px 10px; max-width: 100%; }
+.model-pop input:focus, .model-pop select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 55%, var(--rule)); }
 /* 输入框：和学习页底下的一样，一个圆角的整体，右下角一个圆按钮 */
 .ask-row { display: flex; gap: 8px; align-items: flex-end; border: 1px solid var(--rule); border-radius: 18px; background: var(--sheet); padding: 8px 8px 8px 18px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
 .ask-row:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--rule)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--shadow); }
@@ -116,7 +121,8 @@ h1 { margin: 0 0 10px; text-align: center; font: 600 30px/1.3 var(--f-display); 
 <main class="home" id="home">
   <header class="course-head" id="course-head" hidden></header>
   <h1 id="home-title">Vibe Learning</h1>
-  <div class="agent-bar" id="agent-bar"><span>智能体</span><select id="agent-sel" aria-label="选择智能体"></select><span class="agent-hint" id="agent-hint"></span></div>
+  <div class="agent-bar" id="agent-bar"><span>智能体</span><select id="agent-sel" aria-label="选择智能体"></select><button type="button" class="model-btn" id="model-btn" aria-label="选择模型">默认模型</button><span class="agent-hint" id="agent-hint"></span></div>
+  <div class="model-pop" id="model-pop" hidden><select id="model-sel" aria-label="模型"></select><input id="model-custom" placeholder="模型名" aria-label="自己填模型名" hidden></div>
   <form class="ask-row" id="new">
     <label for="q" hidden>想学什么</label>
     <textarea id="q" rows="1" placeholder="想学什么？" autofocus></textarea>
@@ -137,15 +143,71 @@ h1 { margin: 0 0 10px; text-align: center; font: 600 30px/1.3 var(--f-display); 
   let data = { topics: [], models: [], page: 0, agents: [] };
   try { data = JSON.parse($('home-data').textContent); } catch { /* 直接双击打开的文件，没有数据 */ }
 
-  // 智能体选择：列出本机装好的，选一个写进设置，下一次提问起生效
+  // 智能体和模型选择：写进设置，下一次提问起生效
   const agentSel = $('agent-sel');
   const agentHint = $('agent-hint');
+  const modelBtn = $('model-btn');
+  const modelPop = $('model-pop');
+  const modelSel = $('model-sel');
+  const modelCustom = $('model-custom');
+  let loadingModels = false;
+  function setModelLabel() {
+    const m = data.agentModel || '';
+    modelBtn.textContent = m || '默认模型';
+    modelBtn.classList.toggle('picked', !!m);
+  }
+  function closeModelPop() { modelPop.hidden = true; }
+  function flashAgentHint(msg) {
+    agentHint.textContent = msg;
+    setTimeout(() => { agentHint.textContent = ''; }, 2500);
+  }
+  async function loadModels(refresh = false) {
+    setModelLabel();
+    if (loadingModels) return;
+    loadingModels = true;
+    modelSel.innerHTML = '<option value="">加载中…</option>';
+    modelCustom.hidden = true;
+    try {
+      const r = await fetch('/api/models?agent=' + encodeURIComponent(data.agent) + (refresh ? '&refresh=1' : ''), { cache: 'no-store' });
+      if (!r.ok) throw new Error('models');
+      const j = await r.json();
+      data.agentModel = j.agentModel || '';
+      const ms = j.models || [];
+      const cur = data.agentModel;
+      const known = ms.includes(cur);
+      modelSel.innerHTML = '<option value="">默认模型</option>' +
+        ms.map((m) => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('') +
+        '<option value="__custom__">自己填…</option>';
+      modelSel.value = known ? cur : (cur ? '__custom__' : '');
+      modelCustom.value = known ? '' : cur;
+      modelCustom.hidden = modelSel.value !== '__custom__';
+      setModelLabel();
+    } catch {
+      modelSel.innerHTML = '<option value="">默认模型</option><option value="__custom__">自己填…</option>';
+      modelSel.value = '__custom__';
+      modelCustom.hidden = false;
+      modelCustom.value = data.agentModel || '';
+    } finally { loadingModels = false; }
+  }
+  async function saveModel(model) {
+    try {
+      const r = await fetch('/api/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: data.agent, model }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error === 'origin' ? '浏览器和本机服务地址不一致，双击「Vibe Learning」重新打开。' : '没换成功，再试一次。');
+      data.agentModel = j.model;
+      setModelLabel();
+      flashAgentHint('已切换');
+      closeModelPop();
+    } catch (e) { say(e.message || '没换成功，再试一次。'); }
+  }
   function renderAgents() {
     const list = data.agents || [];
     $('agent-bar').hidden = !!data.course || !list.length;
+    if (data.course) closeModelPop();
     agentSel.innerHTML = list.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === data.agent ? ' selected' : '') + '>' + esc(a.label) + (a.available ? '' : '（未安装）') + '</option>').join('');
     const cur = list.find((a) => a.id === data.agent);
     agentHint.textContent = cur && !cur.available ? '还没装好' : '';
+    setModelLabel();
   }
   agentSel.addEventListener('change', async () => {
     const id = agentSel.value;
@@ -155,10 +217,34 @@ h1 { margin: 0 0 10px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       if (!r.ok) throw new Error(j.error === 'origin' ? '浏览器和本机服务地址不一致，双击「Vibe Learning」重新打开。' : '没换成功，再试一次。');
       data.agent = j.agent;
       data.agentLabel = j.agentLabel;
+      data.agentModel = j.agentModel || '';
+      closeModelPop();
       const cur = (data.agents || []).find((a) => a.id === id);
-      agentHint.textContent = cur && !cur.available ? '还没装好' : '已切换';
-      setTimeout(() => { agentHint.textContent = cur && !cur.available ? '还没装好' : ''; }, 2500);
+      flashAgentHint(cur && !cur.available ? '还没装好' : '已切换');
+      loadModels();
     } catch (e) { say(e.message || '没换成功，再试一次。'); renderAgents(); }
+  });
+  modelBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (modelPop.hidden) { modelPop.hidden = false; loadModels(true); }
+    else closeModelPop();
+  });
+  modelSel.addEventListener('change', () => {
+    const v = modelSel.value;
+    if (v === '__custom__') {
+      modelCustom.hidden = false;
+      modelCustom.value = '';
+      modelCustom.focus();
+      return;
+    }
+    modelCustom.hidden = true;
+    saveModel(v);
+  });
+  modelCustom.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); saveModel(modelCustom.value.trim()); }
+  });
+  document.addEventListener('click', (e) => {
+    if (!modelPop.hidden && !modelPop.contains(e.target) && e.target !== modelBtn) closeModelPop();
   });
   renderAgents();
 
@@ -354,6 +440,7 @@ h1 { margin: 0 0 10px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       const j = await r.json();
       if (j.page !== data.page && !q.value.trim() && !busy) { location.reload(); return; }
       data = Object.assign(j, data.course ? { course: data.course } : {});
+      setModelLabel();
       render();
       if (!data.course) renderModels();
     } catch { /* 服务暂时连不上，下一轮再试 */ }
