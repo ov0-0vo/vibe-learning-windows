@@ -54,22 +54,27 @@ function isDir(p) {
 function unique(list) {
   return [...new Set(list.filter(Boolean).map((p) => path.resolve(p)))];
 }
+function runnable(p) {
+  if (!isFile(p)) return false;
+  // Windows 上 Node 不能直接 spawn 没有扩展名的 bash 脚本或 .ps1
+  return !IS_WIN || /\.(exe|cmd|bat)$/i.test(p);
+}
 function which(cmd) {
   if (!cmd) return '';
   let out = '';
   try {
     out = execFileSync(IS_WIN ? 'where.exe' : 'which', [cmd], {
       encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim().split(/\r?\n/).map((s) => s.trim()).find(isFile) || '';
+    }).trim().split(/\r?\n/).map((s) => s.trim()).find(runnable) || '';
   } catch { /* 不在 PATH 里 */ }
   return out;
 }
 // Windows 的 npm 全局命令是 .cmd，Node 直接 spawn .cmd 需要走 cmd.exe
 function pick(bin, dirs) {
   for (const d of dirs) {
-    for (const name of IS_WIN ? [`${bin}.cmd`, `${bin}.exe`, `${bin}.ps1`, bin] : [bin]) {
+    for (const name of IS_WIN ? [`${bin}.cmd`, `${bin}.exe`, `${bin}.bat`] : [bin]) {
       const p = path.join(d, name);
-      if (isFile(p) && !p.endsWith('.ps1')) return p;
+      if (runnable(p)) return p;
     }
   }
   return '';
@@ -88,17 +93,23 @@ function workbuddyRoots(env) {
   if (IS_WIN) {
     for (const key of ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall']) {
       try {
-        const text = execFileSync('reg.exe', ['query', key, '/s', '/f', 'WorkBuddy', '/d'], {
+        // 先用 /k 找名字里带 WorkBuddy / CodeBuddy 的卸载项，再读该项的 InstallLocation
+        const found = execFileSync('reg.exe', ['query', key, '/s', '/f', 'WorkBuddy', '/k'], {
           encoding: 'utf8', timeout: 2500, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-        }).replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m);
-        for (const line of text.split(/\r?\n/)) {
-          const m = /^\s*(InstallLocation|DisplayIcon|UninstallString)\s+REG_(?:SZ|EXPAND_SZ)\s+(.+)$/i.exec(line);
-          if (!m) continue;
-          let v = m[2].trim();
-          if (v.startsWith('"')) v = v.slice(1, v.indexOf('"', 1));
-          else if (m[1].toLowerCase() !== 'installlocation') v = v.replace(/\s+\/.*$/, '').replace(/,\d+$/, '').trim();
-          v = v.replace(/[\\/]WorkBuddy(?:-app)?\.exe$/i, '');
-          if (v) roots.push(v);
+        }).split(/\r?\n/).map((s) => s.trim()).filter((s) => /^HKEY_/.test(s));
+        for (const sub of found) {
+          const text = execFileSync('reg.exe', ['query', sub], {
+            encoding: 'utf8', timeout: 2000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+          }).replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m);
+          for (const line of text.split(/\r?\n/)) {
+            const m = /^\s*(InstallLocation|DisplayIcon|UninstallString)\s+REG_(?:SZ|EXPAND_SZ)\s+(.+)$/i.exec(line);
+            if (!m) continue;
+            let v = m[2].trim();
+            if (v.startsWith('"')) v = v.slice(1, v.indexOf('"', 1));
+            else if (m[1].toLowerCase() !== 'installlocation') v = v.replace(/\s+\/.*$/, '').replace(/,\d+$/, '').trim();
+            v = v.replace(/[\\/](?:WorkBuddy|CodeBuddy CN)(?:-app)?\.exe$/i, '');
+            if (v) roots.push(v);
+          }
         }
       } catch { /* 注册表读不到就算了 */ }
     }
@@ -144,8 +155,16 @@ export function locateAgent(id, env = process.env) {
         const p = path.join(root, ...seg, name);
         if (isFile(p) && !p.endsWith('.ps1')) return p;
       }
+      // WorkBuddy Code CN（Inno Setup 安装）把 CLI 放在 <安装目录>\bin\buddycn.cmd
+      // Windows 上只能直接启动 .cmd/.exe，别选没有扩展名的 bash 脚本
+      const binNames = IS_WIN ? ['buddycn.cmd', 'buddycn.exe', 'codebuddy.cmd', 'codebuddy.exe'] : ['buddycn', 'codebuddy'];
+      for (const name of binNames) {
+        const p = path.join(root, 'bin', name);
+        if (isFile(p)) return p;
+      }
     }
-    return pick('codebuddy', NPM_GLOBAL) || which('codebuddy') || pick('workbuddy', NPM_GLOBAL) || which('workbuddy');
+    return pick('buddycn', NPM_GLOBAL) || which('buddycn')
+      || pick('codebuddy', NPM_GLOBAL) || which('codebuddy') || pick('workbuddy', NPM_GLOBAL) || which('workbuddy');
   }
   if (id === 'deepseekharness') {
     return pick('dsh', [path.join(HOME, '.dsh', 'bin'), ...NPM_GLOBAL]) || which('dsh')
@@ -203,8 +222,11 @@ function quoteCmd(s) {
 
 function spawnAgentProcess(command, args, { cwd, env }) {
   if (IS_WIN && /\.(cmd|bat)$/i.test(command)) {
-    const line = [quoteCmd(command), ...args.map(quoteCmd)].join(' ');
-    return spawn('cmd.exe', ['/d', '/s', '/c', line], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    // Node 默认会把参数里的引号转成 \"，cmd.exe 不认；用 windowsVerbatimArguments + call 处理带空格的 .cmd 路径
+    const line = ['call', quoteCmd(command), ...args.map(quoteCmd)].join(' ');
+    return spawn('cmd.exe', ['/d', '/s', '/c', line], {
+      cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: true,
+    });
   }
   return spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 }
@@ -367,7 +389,7 @@ function makeParser(mode, { onDelta, onStatus, finish }) {
 
 export function errorCode(msg) {
   const s = String(msg ?? '');
-  if (/not logged in|log ?in|\/login|auth|credential|api key|401|未登录|登录|鉴权|token/i.test(s)) return 'session_expired';
+  if (/not logged in|not signed in|log ?in|sign ?in|\/login|auth|credential|api key|401|未登录|登录|鉴权|token/i.test(s)) return 'session_expired';
   if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|network|socket hang up|timed? ?out|连接|超时|代理/i.test(s)) return 'network';
   if (/rate.?limit|usage limit|limit reached|overloaded|429|529|额度|上限|配额/i.test(s)) return 'rate_limited';
   if (/prompt is too long|too long|context length|太长/i.test(s)) return 'prompt_too_large';
@@ -421,10 +443,21 @@ export function startAgent(opts) {
   } else if (agent.id === 'workbuddy') {
     mode = 'workbuddy'; // 先按行收，结束时再按整块 JSON 兜底
     env = workbuddyEnv(env);
-    const access = t ? ['--allowedTools', wide ? READ_ANYWHERE + ',' + t.allow : t.allow,
-      ...sourceDirs.flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'] : [];
-    args = ['-p', ...(t ? ['--tools', t.toolList] : []), ...access,
-      '--no-session-persistence', '--output-format', 'json', ...(model ? ['--model', model] : []), ...extra];
+    if (/buddycn/i.test(path.basename(command))) {
+      // WorkBuddy Code CN（VS Code 内核）：buddycn --cli -- -p --output-format stream-json
+      const access = t ? [
+        ...(wide ? [READ_ANYWHERE, t.allow] : t.allow).split(',').flatMap((r) => ['--allowedTools', r]),
+        ...sourceDirs.flatMap((d) => ['--add-dir', d]),
+        '--permission-mode', 'dontAsk',
+      ] : [];
+      args = ['--cli', '--', '-p', '--output-format', 'stream-json', ...access,
+        ...(model ? ['--model', model] : []), ...extra];
+    } else {
+      const access = t ? ['--allowedTools', wide ? READ_ANYWHERE + ',' + t.allow : t.allow,
+        ...sourceDirs.flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'] : [];
+      args = ['-p', ...(t ? ['--tools', t.toolList] : []), ...access,
+        '--no-session-persistence', '--output-format', 'json', ...(model ? ['--model', model] : []), ...extra];
+    }
   } else if (agent.id === 'deepseekharness') {
     mode = 'dsh';
     args = ['--profile', 'headless', '--json', ...extra];
