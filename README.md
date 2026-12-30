@@ -6,6 +6,8 @@
 
 它在你自己的 Windows 电脑上运行，用你自己的智能体登录和额度。
 
+> **目前实测可用的是 OpenCode。** 其他内置智能体如果直接用不了，可以在 `%USERPROFILE%\.vibe-learning\settings.json` 的 `agents` 里配成自己的自定义智能体，照它的命令行参数稍微改一下，一般就能用（写法见「支持的智能体」）。
+
 ![首页：写一句想学的](docs/images/home.png)
 
 ![一步步翻的图：每页出一个变化，讲它的话就画在旁边](docs/images/step.png)
@@ -22,12 +24,12 @@
 
 ## 支持的智能体
 
-首页标题下面可以直接切换本机已装好的智能体，下一次提问起生效：
+智能体切换已经在网页里实现：首页标题下面可以直接切换本机已装好的智能体，下一次提问起生效，旁边的模型按钮可以自选模型。下表是内置项，实测情况见开头说明：
 
 | 智能体 | 命令 | 说明 |
 |---|---|---|
-| Claude Code | `claude` | 原项目默认，Opus + high |
-| OpenCode | `opencode` | `opencode run --format json`，使用项目级权限配置限制工具 |
+| Claude Code | `claude` | 原项目默认，Opus + high（本版未实测） |
+| OpenCode | `opencode` | `opencode run --format json`，使用项目级权限配置限制工具（已实测可用） |
 | DeepSeek Harness | `dsh`（或 `deepseekharness`） | `dsh --profile headless --json` |
 | Codex | `codex` | `codex exec --json -s read-only` |
 | Qwen Code | `qwen` | 与 Claude Code 兼容的流式 JSON |
