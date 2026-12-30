@@ -97,7 +97,9 @@ async function open(slug) {
 }
 
 async function stop(quiet) {
-  const st = await status();
+  let st = await status();
+  // 服务可能正在启动，连试几次再认定「没在运行」
+  for (let i = 0; i < 10 && !st; i++) { await sleep(200); st = await status(); }
   if (!st || st === 'other') {
     if (!quiet) console.log('服务没在运行。');
     return;
