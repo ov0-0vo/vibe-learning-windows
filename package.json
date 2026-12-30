@@ -1,0 +1,17 @@
+{
+  "name": "vibe-learning-windows",
+  "version": "1.0.0",
+  "description": "Vibe Learning 原项目（Tasihi89/vibe-learning）的 Windows 改写版：问一句，AI 边讲边画一张图讲给你听。支持 Claude Code、OpenCode、WorkBuddy、DeepSeek Harness 等本机智能体。",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/ov0-0vo/vibe-learning-windows.git" },
+  "bin": { "vibe-learning": "serve.mjs" },
+  "scripts": {
+    "start": "node serve.mjs",
+    "stop": "node serve.mjs stop",
+    "setup": "node setup.mjs",
+    "check": "node check.mjs"
+  },
+  "engines": { "node": ">=18" }
+}
