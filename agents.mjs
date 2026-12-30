@@ -2,7 +2,7 @@
 // 所有命令行智能体都从这一处启动：输入是一段提示词（stdin），输出边写边交出文字（onDelta），
 // 查资料时报个状态（onStatus），最后给出全文。返回 { done, kill }。
 //
-// 内置：claude（Claude Code）、opencode（OpenCode）、workbuddy（WorkBuddy）、
+// 内置：claude（Claude Code）、opencode（OpenCode）、
 //       deepseekharness（DeepSeek Harness / dsh）、codex、qwen（Qwen Code）。
 // 另可在数据目录 settings.json 里指定 agent、agentCommand、agentArgs、agentModel、agents（自定义）。
 
@@ -15,11 +15,10 @@ const HOME = os.homedir();
 const IS_WIN = process.platform === 'win32';
 const READ_ANYWHERE = 'Read,Grep,Glob';
 
-export const AGENT_IDS = ['claude', 'opencode', 'workbuddy', 'deepseekharness', 'codex', 'qwen'];
+export const AGENT_IDS = ['claude', 'opencode', 'deepseekharness', 'codex', 'qwen'];
 export const AGENT_LABELS = {
   claude: 'Claude',
   opencode: 'OpenCode',
-  workbuddy: 'WorkBuddy',
   deepseekharness: 'DeepSeek Harness',
   codex: 'Codex',
   qwen: 'Qwen',
@@ -48,21 +47,10 @@ export function writeSettings(ROOT, patch) {
 function isFile(p) {
   try { return fs.statSync(p).isFile(); } catch { return false; }
 }
-function isDir(p) {
-  try { return fs.statSync(p).isDirectory(); } catch { return false; }
-}
-function unique(list) {
-  return [...new Set(list.filter(Boolean).map((p) => path.resolve(p)))];
-}
 function runnable(p) {
   if (!isFile(p)) return false;
   // Windows 上 Node 不能直接 spawn 没有扩展名的 bash 脚本或 .ps1
   return !IS_WIN || /\.(exe|cmd|bat)$/i.test(p);
-}
-// WorkBuddy 桌面版自带的是 Node 脚本（#!/usr/bin/env node，无扩展名），Windows 上要用 node 启动
-function isNodeScript(p) {
-  if (!isFile(p)) return false;
-  try { return /^#!.*\bnode\b/.test(fs.readFileSync(p, 'utf8').slice(0, 200)); } catch { return false; }
 }
 function which(cmd) {
   if (!cmd) return '';
@@ -85,45 +73,6 @@ function pick(bin, dirs) {
   return '';
 }
 const NPM_GLOBAL = [path.join(HOME, 'AppData', 'Roaming', 'npm'), path.join(HOME, '.npm-global', 'bin')];
-const PROGRAM_FILES = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
-
-function workbuddyRoots(env) {
-  const roots = [
-    env.WORKBUDDY_HOME,
-    env.WORKBUDDY_CLI_PATH && path.dirname(path.dirname(path.dirname(path.dirname(path.dirname(env.WORKBUDDY_CLI_PATH))))),
-    env.WORKBUDDY_INSTALL_DIR,
-    ...PROGRAM_FILES.flatMap((p) => [path.join(p, 'Programs', 'WorkBuddy'), path.join(p, 'WorkBuddy')]),
-    // WorkBuddy 桌面版装在非系统盘时的常见位置（如 C:\software\WorkBuddy）
-    IS_WIN && path.join('C:\\software', 'WorkBuddy'),
-    path.join(HOME, 'WorkBuddy'),
-  ].filter(Boolean);
-  // 从 Windows 注册表里找 WorkBuddy 的安装位置（卸载表里通常会写）
-  if (IS_WIN) {
-    for (const key of ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall']) {
-      try {
-        // 先用 /k 找名字里带 WorkBuddy 的卸载项，再读该项的 InstallLocation
-        const found = execFileSync('reg.exe', ['query', key, '/s', '/f', 'WorkBuddy', '/k'], {
-          encoding: 'utf8', timeout: 2500, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-        }).split(/\r?\n/).map((s) => s.trim()).filter((s) => /^HKEY_/.test(s));
-        for (const sub of found) {
-          const text = execFileSync('reg.exe', ['query', sub], {
-            encoding: 'utf8', timeout: 2000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-          }).replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m);
-          for (const line of text.split(/\r?\n/)) {
-            const m = /^\s*(InstallLocation|DisplayIcon|UninstallString)\s+REG_(?:SZ|EXPAND_SZ)\s+(.+)$/i.exec(line);
-            if (!m) continue;
-            let v = m[2].trim();
-            if (v.startsWith('"')) v = v.slice(1, v.indexOf('"', 1));
-            else if (m[1].toLowerCase() !== 'installlocation') v = v.replace(/\s+\/.*$/, '').replace(/,\d+$/, '').trim();
-            v = v.replace(/[\\/]WorkBuddy(?:-app)?\.exe$/i, '');
-            if (v) roots.push(v);
-          }
-        }
-      } catch { /* 注册表读不到就算了 */ }
-    }
-  }
-  return unique(roots);
-}
 
 // 返回某个智能体的可执行文件；找不到返回 ''
 export function locateAgent(id, env = process.env) {
@@ -143,28 +92,6 @@ export function locateAgent(id, env = process.env) {
     }
     return pick('opencode', [path.join(HOME, '.opencode', 'bin'), ...NPM_GLOBAL]) || which('opencode')
       || pick('opencode-cli', NPM_GLOBAL) || which('opencode-cli');
-  }
-  if (id === 'workbuddy') {
-    const explicit = env.WORKBUDDY_CLI_PATH;
-    if (explicit && isFile(explicit)) return explicit;
-    const seg = ['resources', 'app.asar.unpacked', 'cli', 'bin'];
-    const cliNames = IS_WIN ? ['codebuddy', 'codebuddy.cmd', 'codebuddy.exe', 'workbuddy.cmd', 'workbuddy.exe'] : ['codebuddy', 'workbuddy'];
-    for (const root of workbuddyRoots(env)) {
-      const vs = path.join(root, 'versions');
-      if (isDir(vs)) {
-        for (const v of fs.readdirSync(vs).sort().reverse()) {
-          for (const name of cliNames) {
-            const p = path.join(vs, v, ...seg, name);
-            if (name === 'codebuddy' ? isNodeScript(p) : runnable(p)) return p;
-          }
-        }
-      }
-      for (const name of cliNames) {
-        const p = path.join(root, ...seg, name);
-        if (name === 'codebuddy' ? isNodeScript(p) : runnable(p)) return p;
-      }
-    }
-    return pick('codebuddy', NPM_GLOBAL) || which('codebuddy') || pick('workbuddy', NPM_GLOBAL) || which('workbuddy');
   }
   if (id === 'deepseekharness') {
     return pick('dsh', [path.join(HOME, '.dsh', 'bin'), ...NPM_GLOBAL]) || which('dsh')
@@ -227,11 +154,11 @@ export function currentModel(ROOT, agentId) {
 const MODEL_CACHE = new Map();
 const MODEL_LINE = /^[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]+)+$/;
 
-function capture(command, args, timeout = 8000, env) {
+function capture(command, args, timeout = 8000) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnCli(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
+      child = spawnCli(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch { return resolve(''); }
     let out = '';
     const timer = setTimeout(() => killProcess(child), timeout);
@@ -242,7 +169,7 @@ function capture(command, args, timeout = 8000, env) {
   });
 }
 
-// 列出某个智能体可选的模型。OpenCode 用 `opencode models`，WorkBuddy 从 `--help` 读，Claude Code 用固定别名。
+// 列出某个智能体可选的模型。OpenCode 用 `opencode models`，Claude Code 用固定别名。
 // 取不到就返回空列表，页面上仍可自己填模型名；缓存一分钟，点开模型按钮时可 force 刷新
 export async function listModels(ROOT, agentId, force = false) {
   const s = readSettings(ROOT);
@@ -261,15 +188,10 @@ export async function listModels(ROOT, agentId, force = false) {
   } else if (id === 'opencode') {
     const out = await capture(command, ['models']);
     models = [...new Set(out.split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((l) => MODEL_LINE.test(l)))].slice(0, 300);
-  } else if (id === 'workbuddy') {
-    // WorkBuddy CLI 没有 models 子命令，从 --help 的 --model 行里取当前版本支持的模型
-    const env = /^codebuddy$/i.test(path.basename(command)) && isNodeScript(command)
-      ? { ...process.env, CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1' } : undefined;
-    const out = await capture(command, ['--help'], 10000, env);
-    const m = /--model\s+<model>[^\n]*Currently supported:\s*\(([^)]+)\)/i.exec(out);
-    if (m) models = m[1].split(',').map((x) => x.trim()).filter(Boolean);
   }
-  MODEL_CACHE.set(key, { at: Date.now(), models });
+  // 没取到就别缓存空列表，免得一次启动慢就让用户一分钟内都看不到模型
+  if (models.length) MODEL_CACHE.set(key, { at: Date.now(), models });
+  else MODEL_CACHE.delete(key);
   return models;
 }
 
@@ -280,10 +202,6 @@ function quoteCmd(s) {
 }
 
 function spawnCli(command, args, opts) {
-  if (IS_WIN && isNodeScript(command)) {
-    // WorkBuddy 桌面版的 CLI 是无扩展名的 Node 脚本，Windows 下要用当前 Node 启动
-    return spawn(process.execPath, [command, ...args], opts);
-  }
   if (IS_WIN && /\.(cmd|bat)$/i.test(command)) {
     // Node 默认会把参数里的引号转成 \"，cmd.exe 不认；用 windowsVerbatimArguments + call 处理带空格的 .cmd 路径
     const line = ['call', quoteCmd(command), ...args.map(quoteCmd)].join(' ');
@@ -346,6 +264,7 @@ function writeOpencodeConfig(cwd, wide, sourceDirs) {
 function makeParser(mode, { onDelta, onStatus, finish }) {
   let text = '';
   let finalText = '';
+  let assistantText = '';
   let settled = false;
   const delta = (s) => {
     if (!s || settled) return;
@@ -353,10 +272,20 @@ function makeParser(mode, { onDelta, onStatus, finish }) {
     onDelta(s);
   };
   const reset = () => {
-    if (!settled) { text = ''; onStatus('在查资料'); }
+    if (!settled) { text = ''; assistantText = ''; onStatus('在查资料'); }
   };
   const done = (o) => { if (!settled) { settled = true; finish(o); } };
   const fail = (msg, code) => done({ error: code || 'upstream_error', message: String(msg || '').slice(0, 400), text });
+  // Claude Code 的 assistant 消息把正文放在 message.content 里；
+  // 有些版本不给 stream_event 增量，得从完整消息里取正文
+  const messageText = (content) => Array.isArray(content)
+    ? content.filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('')
+    : '';
+  // 失败详情在 result.errors 里，result 字段常常是空的；取出来才能认出「未登录」「额度」等错误
+  const resultError = (o) => {
+    const errs = Array.isArray(o.errors) ? o.errors.filter(Boolean).join('; ') : (typeof o.errors === 'string' ? o.errors : '');
+    return errs || (typeof o.result === 'string' && o.result ? o.result : '') || o.subtype || '';
+  };
 
   return {
     get text() { return finalText || text; },
@@ -374,14 +303,24 @@ function makeParser(mode, { onDelta, onStatus, finish }) {
       }
       if (!o || typeof o !== 'object') { if (mode === 'plain') delta(clean); return; }
       if (mode === 'plain') { delta(clean); return; }
-      if (mode === 'claude' || mode === 'claude-json' || mode === 'workbuddy') {
+      if (mode === 'claude' || mode === 'claude-json') {
         if (o.type === 'stream_event') {
           if (o.event?.type === 'content_block_delta' && o.event.delta?.type === 'text_delta') delta(o.event.delta.text);
         } else if (o.type === 'assistant' && Array.isArray(o.message?.content)) {
           if (o.message.content.some((c) => c?.type === 'tool_use')) reset();
+          else assistantText = messageText(o.message.content);
         } else if (o.type === 'result') {
-          if (o.is_error || o.subtype !== 'success') fail(o.result ?? o.subtype, errorCode(o.result ?? o.subtype));
-          else done({ text: typeof o.result === 'string' && o.result ? o.result : text });
+          if (o.is_error || o.subtype !== 'success') {
+            const msg = resultError(o);
+            fail(msg, errorCode(msg));
+          } else {
+            // 有些版本不给 stream_event 增量，只在 assistant 里给完整正文
+            const answer = typeof o.result === 'string' && o.result ? o.result : (assistantText || text);
+            if (!text && answer) delta(answer);
+            done({ text: answer });
+          }
+        } else if (o.type === 'error') {
+          fail(o.error?.message || o.message || '智能体出错了');
         }
       } else if (mode === 'opencode' || mode === 'opencode-json') {
         if (o.type === 'text' && typeof o.part?.text === 'string') delta(o.part.text);
@@ -408,20 +347,29 @@ function makeParser(mode, { onDelta, onStatus, finish }) {
         else delta(clean);
       }
     },
-    // 有些智能体（WorkBuddy 的 --output-format json）一次输出一大段 JSON
+    // 有些智能体一次输出一大段 JSON
     whole(raw) {
       if (settled) return;
       const s = raw.replace(/^\ufeff/, '').trim();
       if (!s) return;
       try {
-        const o = JSON.parse(s);
-        const items = Array.isArray(o) ? o : [o];
+        let parsed;
+        try { parsed = JSON.parse(s); }
+        catch { parsed = s.split(/(?<=\})(?=\{)/).map((part) => JSON.parse(part)); }
+        const items = parsed.flatMap((o) => Array.isArray(o) ? o : [o]);
         let answer = '';
         for (const it of items) {
-          if (it?.type === 'result' && typeof it.result === 'string') answer = it.result;
-          else if (it?.type === 'assistant' && Array.isArray(it.message?.content)) {
-            answer = it.message.content.filter((c) => c?.type === 'text').map((c) => c.text).join('');
+          if (it?.type === 'result') {
+            if (it.is_error || (it.subtype && it.subtype !== 'success')) {
+              const msg = resultError(it);
+              fail(msg, errorCode(msg));
+              return;
+            }
+            if (typeof it.result === 'string') answer = it.result;
+          } else if (it?.type === 'assistant' && Array.isArray(it.message?.content)) {
+            const t = messageText(it.message.content);
             if (it.message.content.some((c) => c?.type === 'tool_use')) onStatus('在查资料');
+            else if (t) answer = t;
           } else if (typeof it?.text === 'string' && !answer) answer = it.text;
         }
         if (answer) { delta(answer); done({ text: answer }); }
@@ -493,17 +441,6 @@ export function startAgent(opts) {
     writeOpencodeConfig(cwd, wide, sourceDirs);
     // 提示词走 stdin，避免 Windows 命令行长度限制和引号问题
     args = ['run', '--format', 'json', '--auto', '--archived', ...(model ? ['--model', model] : []), ...extra];
-  } else if (agent.id === 'workbuddy') {
-    mode = 'workbuddy'; // 先按行收，结束时再按整块 JSON 兜底
-    // WorkBuddy 桌面版自带的 codebuddy CLI：和 Claude Code 一样的流式 JSON 参数
-    if (/^codebuddy$/i.test(path.basename(command)) && isNodeScript(command)) {
-      env.CODEBUDDY_FORCE_LITE_WB_BUNDLE = '1'; // 5.13.x 只随包带了 lite-wb 产物
-    }
-    const access = t ? ['--allowedTools', wide ? READ_ANYWHERE + ',' + t.allow : t.allow,
-      ...sourceDirs.flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'] : [];
-    args = ['-p', '--output-format', 'stream-json', '--include-partial-messages',
-      ...(t ? ['--tools', t.toolList] : []), ...access,
-      '--strict-mcp-config', '--no-session-persistence', ...(model ? ['--model', model] : []), ...extra];
   } else if (agent.id === 'deepseekharness') {
     mode = 'dsh';
     args = ['--profile', 'headless', '--json', ...extra];
@@ -552,8 +489,9 @@ export function startAgent(opts) {
   });
   child.on('close', (code) => {
     if (parser.settled) return;
+    if (mode === 'codex-json') parser.whole(stdout + buf);
+    if (parser.settled) return;
     if (buf.trim()) { stdout += buf; parser.line(buf); }
-    if (mode === 'codex-json' || mode === 'workbuddy') parser.whole(stdout);
     parser.finishOnClose(code, stderr);
   });
 

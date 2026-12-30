@@ -6,7 +6,7 @@
 //   node serve.mjs run        在前台运行（看日志、调试用）
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
 // files/ 是页面上的 AI 存下的资料。
-// 页面里提问走 agents.mjs：自动选用本机已装好的智能体（Claude Code、OpenCode、WorkBuddy、
+// 页面里提问走 agents.mjs：自动选用本机已装好的智能体（Claude Code、OpenCode、
 // DeepSeek Harness、Codex、Qwen Code，或在 settings.json 里指定别的），用的是学习者自己的登录和额度。
 // 它能上网查；只读得到这个项目的文件夹和 sources 里写的路径（数据目录的 settings.json 里
 // readAnywhere 为 true 时，整台电脑都读得到）；只能往这个项目的 files/ 里写，不能运行命令。

@@ -28,13 +28,12 @@
 |---|---|---|
 | Claude Code | `claude` | 原项目默认，Opus + high |
 | OpenCode | `opencode` | `opencode run --format json`，使用项目级权限配置限制工具 |
-| WorkBuddy | 安装目录里的 CLI 脚本（如 `C:\software\WorkBuddy\versions\<版本>\resources\app.asar.unpacked\cli\bin\codebuddy`，用本机 Node 启动，不在 PATH 里） | `-p --output-format stream-json`，登录状态沿用 WorkBuddy 自己的配置 |
 | DeepSeek Harness | `dsh`（或 `deepseekharness`） | `dsh --profile headless --json` |
 | Codex | `codex` | `codex exec --json -s read-only` |
 | Qwen Code | `qwen` | 与 Claude Code 兼容的流式 JSON |
 | 自定义 | 在 `settings.json` 里配置 | 支持 `plain`、`claude-json`、`opencode-json`、`dsh-json`、`codex-json`、`auto` 等输出模式 |
 
-自动选择顺序是 `claude → opencode → workbuddy → deepseekharness → codex → qwen`（也可以设 `VIBE_LEARNING_AGENT` 或 `settings.json` 的 `agent`、`agentOrder`）。要接别的命令行智能体，在 `%USERPROFILE%\.vibe-learning\settings.json` 里加：
+自动选择顺序是 `claude → opencode → deepseekharness → codex → qwen`（也可以设 `VIBE_LEARNING_AGENT` 或 `settings.json` 的 `agent`、`agentOrder`）。要接别的命令行智能体，在 `%USERPROFILE%\.vibe-learning\settings.json` 里加：
 
 ```json
 {

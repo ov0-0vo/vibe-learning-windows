@@ -32,7 +32,7 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:4178/api/new' -Method Post -ContentType
 
 ## 怎么用（讲给他听）
 
-- 在首页选一个智能体（Claude Code、OpenCode、WorkBuddy、DeepSeek Harness、Codex、Qwen 或自定义），写一句想学的东西，按回车。AI 一边讲一边画图；有先后的事，图会分几页，点「下一步」往下翻。
+- 在首页选一个智能体（Claude Code、OpenCode、DeepSeek Harness、Codex、Qwen 或自定义），写一句想学的东西，按回车。AI 一边讲一边画图；有先后的事，图会分几页，点「下一步」往下翻。
 - 哪一段没看懂，用鼠标选中它，点「问 \<智能体\>」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
 - 想看看自己懂没懂：鼠标移到回答上，点右上角的复述图标，用自己的话讲一遍，AI 会把他讲的画出来、帮他改对。改好的图能收进首页的「思维模型」。
 - 用的是他自己所选智能体的登录和额度。学习记录只存在这台电脑的 `%USERPROFILE%\.vibe-learning\` 里。
@@ -53,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File "$VL\install.ps1"
 
 - **双击快捷方式没反应、首页打不开**：在终端运行 `node "$VL\serve.mjs"` 看它说什么；日志在 `%USERPROFILE%\.vibe-learning\server.log`。端口被占了，告诉他是哪个程序占的，或者设 `VIBE_LEARNING_PORT` 换一个。
 - **页面上说「找不到所选智能体的命令」**：先确认所选的智能体装好并登录了；也可在首页换一个已装好的智能体，或运行 `node "$VL\setup.mjs"` 重新做快捷方式。
-- **页面上说「还没有登录」**：让他在所选智能体里登录一次（Claude Code 运行 `claude`，OpenCode 运行 `opencode auth login`，WorkBuddy 打开桌面版登录）。
+- **页面上说「还没有登录」**：让他在所选智能体里登录一次（Claude Code 运行 `claude`，OpenCode 运行 `opencode auth login`）。
 - **页面上说「连不上」**：先看看终端里这个智能体能不能用；上网要开代理的话，打开代理再问一次（服务已经开着的，先运行 `node "$VL\serve.mjs" stop` 再重开）。
 - **用量到上限**：等额度恢复再问，或在首页换一个智能体。
 

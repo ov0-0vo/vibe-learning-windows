@@ -74,7 +74,7 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 ## 页面里的 AI
 
-页面把问题发给服务，服务通过 `agents.mjs` 调本机已装的智能体（Claude Code、OpenCode、WorkBuddy、DeepSeek Harness、Codex、Qwen 或自定义命令），用学习者自己的登录和额度。默认只读项目自己的文件夹、只往 `files/` 写、不运行命令，在项目目录里运行。
+页面把问题发给服务，服务通过 `agents.mjs` 调本机已装的智能体（Claude Code、OpenCode、DeepSeek Harness、Codex、Qwen 或自定义命令），用学习者自己的登录和额度。默认只读项目自己的文件夹、只往 `files/` 写、不运行命令，在项目目录里运行。
 
 - **能做的**：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
 - **不能做的**：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。

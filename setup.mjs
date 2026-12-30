@@ -31,7 +31,7 @@ const agents = listAgents(DATA);
 const ready = agents.filter((a) => a.available);
 const agent = currentAgent(DATA);
 if (!ready.length) {
-  notes.push('还没找到 Claude Code / OpenCode / WorkBuddy / DeepSeek Harness / Codex / Qwen 的命令。登录好其中一个，或者在首页选「自定义智能体」，再回来问。');
+  notes.push('还没找到 Claude Code / OpenCode / DeepSeek Harness / Codex / Qwen 的命令。登录好其中一个，或者在首页选「自定义智能体」，再回来问。');
 } else {
   console.log(`找到这些智能体：${ready.map((a) => a.label).join('、')}（当前用：${agent.label}）`);
 }
