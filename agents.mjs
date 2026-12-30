@@ -109,7 +109,22 @@ function workbuddyRoots(env) {
 // 返回某个智能体的可执行文件；找不到返回 ''
 export function locateAgent(id, env = process.env) {
   if (id === 'claude') return pick('claude', NPM_GLOBAL) || which('claude') || pick('claude', [path.join(HOME, '.local', 'bin'), path.join(HOME, '.claude', 'local')]);
-  if (id === 'opencode') return pick('opencode', [path.join(HOME, '.opencode', 'bin'), ...NPM_GLOBAL]) || which('opencode');
+  if (id === 'opencode') {
+    // OpenCode V2 桌面版把命令行放在 %LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-cli.exe
+    const desktopRoots = [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'ai.opencode.desktop'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'ai.opencode.desktop'),
+      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'ai.opencode.desktop'),
+    ].filter(Boolean);
+    for (const d of desktopRoots) {
+      for (const name of ['opencode-cli.exe', 'opencode.exe', 'bin\\opencode.cmd']) {
+        const p = path.join(d, name);
+        if (isFile(p)) return p;
+      }
+    }
+    return pick('opencode', [path.join(HOME, '.opencode', 'bin'), ...NPM_GLOBAL]) || which('opencode')
+      || pick('opencode-cli', NPM_GLOBAL) || which('opencode-cli');
+  }
   if (id === 'workbuddy') {
     const explicit = env.WORKBUDDY_CLI_PATH || env.CODEBUDDY_CLI_PATH;
     if (explicit && isFile(explicit)) return explicit;

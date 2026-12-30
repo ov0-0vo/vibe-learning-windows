@@ -151,14 +151,14 @@ h1 { margin: 0 0 10px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     const id = agentSel.value;
     try {
       const r = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: id }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error('agent');
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error === 'origin' ? '浏览器和本机服务地址不一致，双击「Vibe Learning」重新打开。' : '没换成功，再试一次。');
       data.agent = j.agent;
       data.agentLabel = j.agentLabel;
       const cur = (data.agents || []).find((a) => a.id === id);
       agentHint.textContent = cur && !cur.available ? '还没装好' : '已切换';
       setTimeout(() => { agentHint.textContent = cur && !cur.available ? '还没装好' : ''; }, 2500);
-    } catch { say('没换成功，再试一次。'); renderAgents(); }
+    } catch (e) { say(e.message || '没换成功，再试一次。'); renderAgents(); }
   });
   renderAgents();
 
